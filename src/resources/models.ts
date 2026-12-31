@@ -7,6 +7,71 @@ import type {
   RequestOptions,
 } from "../types.js";
 
+// ── Model parameters (GET /v1/models/{model_id}/parameters) ──────────────────
+
+/**
+ * How widely a parameter is supported across the providers that serve a model.
+ *
+ * - `all`: every provider of the model supports it. These names equal the
+ *   model's `supported_parameters`.
+ * - `some`: some providers support it.
+ * - `none`: no provider supports it.
+ * - `unknown`: no provider of the model has a verdict for it. No provider is named.
+ */
+export type ModelParameterSupport = "all" | "some" | "none" | "unknown";
+
+/** One parameter of a model's request surface. */
+export interface ModelParameter {
+  /** Parameter name, e.g. `temperature`. */
+  name: string;
+  /** Human-readable description of the parameter. */
+  description?: string | null;
+  /** JSON schema describing the accepted value. */
+  schema?: Record<string, unknown> | null;
+  /**
+   * Maps an endpoint to the value assumed when the request omits the
+   * parameter.
+   */
+  defaults?: Record<string, unknown>;
+  /** How the parameter is spelled on each endpoint. */
+  endpoints?: Record<string, unknown>;
+  /** Support level across the model's providers. */
+  support: ModelParameterSupport;
+  /** Providers that support the parameter. Empty when `support` is `unknown`. */
+  providers?: string[];
+  [key: string]: unknown;
+}
+
+/** Response of `GET /v1/models/{model_id}/parameters`. */
+export interface ModelParametersResponse {
+  /** The model id the parameters belong to. */
+  model_id?: string;
+  /** `false` while parameter support data is not yet published. */
+  published?: boolean;
+  /** Every parameter of the model's surface. */
+  parameters: ModelParameter[];
+  [key: string]: unknown;
+}
+
+/**
+ * Provider-scoped discount shown on a model listing's `pricing` object
+ * (`pricing.provider_discount`). Present when the provider a request goes to
+ * first gives the caller a deal above the published `discount_pct`, or when
+ * none is published. Listed rates are not lowered by it.
+ */
+export interface ModelProviderDiscount {
+  /** Provider slug, e.g. `bedrock`. */
+  provider: string;
+  /** Discount percentage as a decimal string, e.g. `"10.00"`. */
+  discount_pct: string;
+}
+
+function encodeModelId(modelId: string): string {
+  // Encode each path segment while preserving literal "/" in composite model IDs
+  // (backend route is /v1/models/{model_id:path} so "/" is intentional)
+  return modelId.split("/").map(encodeURIComponent).join("/");
+}
+
 export class ModelsResource {
   constructor(private readonly http: HttpClient) {}
 
@@ -105,9 +170,29 @@ export class ModelsResource {
    * ```
    */
   async get(modelId: string, opts?: RequestOptions): Promise<ModelInfo> {
-    // Encode each path segment while preserving literal "/" in composite model IDs
-    // (backend route is /v1/models/{model_id:path} so "/" is intentional)
-    const encodedId = modelId.split("/").map(encodeURIComponent).join("/");
-    return this.http.get<ModelInfo>(`/v1/models/${encodedId}`, opts);
+    return this.http.get<ModelInfo>(`/v1/models/${encodeModelId(modelId)}`, opts);
+  }
+
+  /**
+   * List every parameter of a model's request surface: description, value
+   * schema, per-endpoint defaults and spellings, and which providers support it.
+   *
+   * `support` is `all`, `some`, `none`, or `unknown` when no provider of the
+   * model has a verdict for the parameter. Parameters with `support: "all"`
+   * match the model's `supported_parameters`.
+   *
+   * Auth: API key (`rsk_...`) or Supabase JWT
+   *
+   * @example
+   * ```ts
+   * const { parameters } = await client.models.getParameters("openai/gpt-4o");
+   * const everywhere = parameters.filter((p) => p.support === "all");
+   * ```
+   */
+  async getParameters(modelId: string, opts?: RequestOptions): Promise<ModelParametersResponse> {
+    return this.http.get<ModelParametersResponse>(
+      `/v1/models/${encodeModelId(modelId)}/parameters`,
+      opts,
+    );
   }
 }
