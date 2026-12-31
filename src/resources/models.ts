@@ -7,6 +7,59 @@ import type {
   RequestOptions,
 } from "../types.js";
 
+// ---------------------------------------------------------------------------
+// Model parameters (GET /v1/models/{model_id}/parameters)
+//
+// These types live here until they are moved into `src/types.ts` and
+// re-exported from `src/index.ts`.
+// ---------------------------------------------------------------------------
+
+/** Where a provider default value comes from. */
+export type ModelParameterDefaultSource = "doc" | "admin" | "probe";
+
+/**
+ * The value a provider applies when the request omits a parameter.
+ */
+export interface ModelParameterProviderDefault {
+  /** Provider that applies this default. */
+  provider: string;
+  /** The value the provider applies when the parameter is omitted. */
+  value: unknown;
+  /** Where the value comes from: `doc`, `admin` or `probe`. */
+  source: ModelParameterDefaultSource | (string & {});
+  /** Page that states the value, when known. */
+  source_url?: string | null;
+  [key: string]: unknown;
+}
+
+/** One parameter a model accepts. */
+export interface ModelParameter {
+  /** Parameter name, e.g. `temperature`. */
+  name: string;
+  /** Per-provider default values for this parameter, when known. */
+  provider_defaults?: ModelParameterProviderDefault[];
+  [key: string]: unknown;
+}
+
+/** Response of `GET /v1/models/{model_id}/parameters`. */
+export interface ModelParameters {
+  model_id?: string;
+  parameters?: ModelParameter[];
+  [key: string]: unknown;
+}
+
+/** Search params, including the `parameter` filter. */
+export type ModelSearchParamsWithParameter = ModelSearchParams & {
+  /** Only return models that support the given parameter name(s). */
+  parameter?: string | string[];
+};
+
+function encodeModelId(modelId: string): string {
+  // Encode each path segment while preserving literal "/" in composite model IDs
+  // (backend route is /v1/models/{model_id:path} so "/" is intentional)
+  return modelId.split("/").map(encodeURIComponent).join("/");
+}
+
 export class ModelsResource {
   constructor(private readonly http: HttpClient) {}
 
@@ -70,15 +123,23 @@ export class ModelsResource {
   /**
    * Paginated, filterable model catalog search (DB-only, no model cost).
    *
+   * Pass `parameter` to return only models that support the named
+   * parameter(s).
+   *
    * Auth: API key (`rsk_...`) or Supabase JWT
    *
    * @example
    * ```ts
    * const page = await client.models.search({ q: "gpt", limit: 10 });
    * console.log(page.total, page.brands);
+   *
+   * const withTopP = await client.models.search({ parameter: "top_p" });
    * ```
    */
-  async search(params: ModelSearchParams = {}, opts?: RequestOptions): Promise<ModelsPage> {
+  async search(
+    params: ModelSearchParamsWithParameter = {},
+    opts?: RequestOptions,
+  ): Promise<ModelsPage> {
     const qs = new URLSearchParams();
     if (params.q !== undefined) qs.set("q", params.q);
     if (params.free !== undefined) qs.set("free", String(params.free));
@@ -86,6 +147,10 @@ export class ModelsResource {
     for (const m of params.input_modality ?? []) qs.append("input_modality", m);
     for (const m of params.output_modality ?? []) qs.append("output_modality", m);
     for (const b of params.brand ?? []) qs.append("brand", b);
+    if (params.parameter !== undefined) {
+      const names = Array.isArray(params.parameter) ? params.parameter : [params.parameter];
+      for (const p of names) qs.append("parameter", p);
+    }
     if (params.sort !== undefined) qs.set("sort", params.sort);
     if (params.order !== undefined) qs.set("order", params.order);
     if (params.limit !== undefined) qs.set("limit", String(params.limit));
@@ -105,9 +170,27 @@ export class ModelsResource {
    * ```
    */
   async get(modelId: string, opts?: RequestOptions): Promise<ModelInfo> {
-    // Encode each path segment while preserving literal "/" in composite model IDs
-    // (backend route is /v1/models/{model_id:path} so "/" is intentional)
-    const encodedId = modelId.split("/").map(encodeURIComponent).join("/");
-    return this.http.get<ModelInfo>(`/v1/models/${encodedId}`, opts);
+    return this.http.get<ModelInfo>(`/v1/models/${encodeModelId(modelId)}`, opts);
+  }
+
+  /**
+   * List the parameters a model accepts, with each supporting provider's
+   * default value (`provider_defaults`) when known.
+   *
+   * Auth: API key (`rsk_...`) or Supabase JWT
+   *
+   * @example
+   * ```ts
+   * const params = await client.models.parameters("openai/gpt-4o");
+   * for (const p of params.parameters ?? []) {
+   *   console.log(p.name, p.provider_defaults);
+   * }
+   * ```
+   */
+  async parameters(modelId: string, opts?: RequestOptions): Promise<ModelParameters> {
+    return this.http.get<ModelParameters>(
+      `/v1/models/${encodeModelId(modelId)}/parameters`,
+      opts,
+    );
   }
 }
