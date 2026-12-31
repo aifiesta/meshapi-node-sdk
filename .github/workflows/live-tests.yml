@@ -32,8 +32,8 @@ env:
   # Feature models — inlined (non-secret). Video generation and audio *input*
   # are intentionally left unset: video is costly, and a synthetic audio clip is
   # rejected by the provider (audio round-trip is covered elsewhere). Strict off.
-  MESHAPI_IMAGE_GEN_MODEL: "openai/gpt-image-1"
-  MESHAPI_IMAGE_EDIT_MODEL: "openai/gpt-image-1"
+  MESHAPI_IMAGE_GEN_MODEL: "openai/gpt-image-2.6-sunburst"
+  MESHAPI_IMAGE_EDIT_MODEL: "openai/gpt-image-2.6-sunburst"
   MESHAPI_AUDIO_OUT_MODEL: "openai/gpt-audio-mini"
 
 jobs:
