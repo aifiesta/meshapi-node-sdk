@@ -7,6 +7,61 @@ import type {
   RequestOptions,
 } from "../types.js";
 
+// ---------------------------------------------------------------------------
+// Model parameters (GET /v1/models/{model_id}/parameters)
+// ---------------------------------------------------------------------------
+
+/**
+ * How widely a parameter is supported across the providers that serve a model.
+ *
+ * - `all`: every provider of the model supports it. These names match the
+ *   model's `supported_parameters`.
+ * - `some`: only some providers support it.
+ * - `none`: no provider supports it.
+ * - `unknown`: no provider of the model has a verdict for it. No provider is
+ *   named in this case.
+ */
+export type ModelParameterSupport = "all" | "some" | "none" | "unknown";
+
+/** One parameter on a model's request surface. */
+export interface ModelParameter {
+  /** Canonical parameter name. */
+  name: string;
+  /** Human-readable description of the parameter. */
+  description?: string | null;
+  /** JSON Schema describing the accepted value. */
+  schema?: Record<string, unknown> | null;
+  /**
+   * Maps an endpoint to the value MeshAPI assumes when the request omits the
+   * parameter.
+   */
+  defaults?: Record<string, unknown>;
+  /** How the parameter is spelled on each endpoint. */
+  spellings?: Record<string, unknown>;
+  /** Support level across the model's providers. */
+  support: ModelParameterSupport;
+  /** Providers that support the parameter. Empty when `support` is `unknown`. */
+  providers?: string[];
+  [key: string]: unknown;
+}
+
+/** Response of `GET /v1/models/{model_id}/parameters`. */
+export interface ModelParametersResponse {
+  /** The model the parameters describe. */
+  model_id?: string;
+  /** Whether the parameter data is published. */
+  published?: boolean;
+  /** Every parameter of the model's surface. */
+  parameters: ModelParameter[];
+  [key: string]: unknown;
+}
+
+function encodeModelId(modelId: string): string {
+  // Encode each path segment while preserving literal "/" in composite model IDs
+  // (backend route is /v1/models/{model_id:path} so "/" is intentional)
+  return modelId.split("/").map(encodeURIComponent).join("/");
+}
+
 export class ModelsResource {
   constructor(private readonly http: HttpClient) {}
 
@@ -105,9 +160,31 @@ export class ModelsResource {
    * ```
    */
   async get(modelId: string, opts?: RequestOptions): Promise<ModelInfo> {
-    // Encode each path segment while preserving literal "/" in composite model IDs
-    // (backend route is /v1/models/{model_id:path} so "/" is intentional)
-    const encodedId = modelId.split("/").map(encodeURIComponent).join("/");
-    return this.http.get<ModelInfo>(`/v1/models/${encodedId}`, opts);
+    return this.http.get<ModelInfo>(`/v1/models/${encodeModelId(modelId)}`, opts);
+  }
+
+  /**
+   * List every parameter of a model's request surface.
+   *
+   * Each entry carries a description, a value schema, the default MeshAPI
+   * assumes per endpoint when the request omits it, the per-endpoint
+   * spellings, and which providers support it (`support` is `all`, `some`,
+   * `none` or `unknown`).
+   *
+   * Calls `GET /v1/models/{model_id}/parameters`.
+   *
+   * Auth: API key (`rsk_...`) or Supabase JWT
+   *
+   * @example
+   * ```ts
+   * const { parameters } = await client.models.parameters("openai/gpt-4o");
+   * const everywhere = parameters.filter((p) => p.support === "all").map((p) => p.name);
+   * ```
+   */
+  async parameters(modelId: string, opts?: RequestOptions): Promise<ModelParametersResponse> {
+    return this.http.get<ModelParametersResponse>(
+      `/v1/models/${encodeModelId(modelId)}/parameters`,
+      opts,
+    );
   }
 }
