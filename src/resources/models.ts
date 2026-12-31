@@ -7,6 +7,59 @@ import type {
   RequestOptions,
 } from "../types.js";
 
+// ---------------------------------------------------------------------------
+// Model parameters (GET /v1/models/{model_id}/parameters)
+// ---------------------------------------------------------------------------
+
+/**
+ * How widely a parameter is supported across a model's providers.
+ *
+ * - `all`: every provider of the model supports it.
+ * - `some`: at least one provider supports it.
+ * - `none`: no provider supports it.
+ * - `unknown`: no provider of the model has a verdict for it.
+ */
+export type ModelParameterSupport = "all" | "some" | "none" | "unknown";
+
+/** One parameter of a model's request surface. */
+export interface ModelParameter {
+  /** Parameter name, e.g. `"temperature"`. */
+  name: string;
+  /** Human-readable description. */
+  description?: string | null;
+  /** Support level across the model's providers. */
+  support?: ModelParameterSupport;
+  /** Endpoint to the value assumed when the request omits the parameter. */
+  defaults?: Record<string, unknown> | null;
+  /** Additional fields returned by the API (value schema, spellings, providers). */
+  [key: string]: unknown;
+}
+
+/** Response of `GET /v1/models/{model_id}/parameters`. */
+export interface ModelParametersResponse {
+  /** Whether the parameter reference is published. */
+  published?: boolean;
+  /** Every parameter of the model's surface. */
+  parameters?: ModelParameter[];
+  /** Additional fields returned by the API. */
+  [key: string]: unknown;
+}
+
+/** Search params including the repeatable `parameter` filter. */
+export type ModelSearchParamsWithParameter = ModelSearchParams & {
+  /**
+   * Parameter names the model must support. A model matches only when its
+   * `supported_parameters` holds every name (AND). Case-insensitive.
+   */
+  parameter?: string[];
+};
+
+function encodeModelId(modelId: string): string {
+  // Encode each path segment while preserving literal "/" in composite model IDs
+  // (backend route is /v1/models/{model_id:path} so "/" is intentional)
+  return modelId.split("/").map(encodeURIComponent).join("/");
+}
+
 export class ModelsResource {
   constructor(private readonly http: HttpClient) {}
 
@@ -70,15 +123,23 @@ export class ModelsResource {
   /**
    * Paginated, filterable model catalog search (DB-only, no model cost).
    *
+   * `parameter` is repeatable: a model matches only when it supports every
+   * listed parameter. An unknown name matches nothing.
+   *
    * Auth: API key (`rsk_...`) or Supabase JWT
    *
    * @example
    * ```ts
    * const page = await client.models.search({ q: "gpt", limit: 10 });
    * console.log(page.total, page.brands);
+   *
+   * const withTools = await client.models.search({ parameter: ["tools", "seed"] });
    * ```
    */
-  async search(params: ModelSearchParams = {}, opts?: RequestOptions): Promise<ModelsPage> {
+  async search(
+    params: ModelSearchParamsWithParameter = {},
+    opts?: RequestOptions,
+  ): Promise<ModelsPage> {
     const qs = new URLSearchParams();
     if (params.q !== undefined) qs.set("q", params.q);
     if (params.free !== undefined) qs.set("free", String(params.free));
@@ -86,6 +147,7 @@ export class ModelsResource {
     for (const m of params.input_modality ?? []) qs.append("input_modality", m);
     for (const m of params.output_modality ?? []) qs.append("output_modality", m);
     for (const b of params.brand ?? []) qs.append("brand", b);
+    for (const p of params.parameter ?? []) qs.append("parameter", p);
     if (params.sort !== undefined) qs.set("sort", params.sort);
     if (params.order !== undefined) qs.set("order", params.order);
     if (params.limit !== undefined) qs.set("limit", String(params.limit));
@@ -105,9 +167,25 @@ export class ModelsResource {
    * ```
    */
   async get(modelId: string, opts?: RequestOptions): Promise<ModelInfo> {
-    // Encode each path segment while preserving literal "/" in composite model IDs
-    // (backend route is /v1/models/{model_id:path} so "/" is intentional)
-    const encodedId = modelId.split("/").map(encodeURIComponent).join("/");
-    return this.http.get<ModelInfo>(`/v1/models/${encodedId}`, opts);
+    return this.http.get<ModelInfo>(`/v1/models/${encodeModelId(modelId)}`, opts);
+  }
+
+  /**
+   * List every parameter of a model's request surface, with its description,
+   * defaults per endpoint and how widely its providers support it.
+   *
+   * Auth: API key (`rsk_...`) or Supabase JWT
+   *
+   * @example
+   * ```ts
+   * const ref = await client.models.parameters("openai/gpt-4o");
+   * for (const p of ref.parameters ?? []) console.log(p.name, p.support);
+   * ```
+   */
+  async parameters(modelId: string, opts?: RequestOptions): Promise<ModelParametersResponse> {
+    return this.http.get<ModelParametersResponse>(
+      `/v1/models/${encodeModelId(modelId)}/parameters`,
+      opts,
+    );
   }
 }
