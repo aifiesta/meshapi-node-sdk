@@ -1,12 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { MeshAPI } from "meshapi-node-sdk";
+import { MeshAPI, MeshAPIApiError } from "meshapi-node-sdk";
 import { BASE_URL, TOKEN, MODEL, SECOND_MODEL, env } from "./config.js";
 
 const client = new MeshAPI({ baseUrl: BASE_URL, token: TOKEN });
 
 // Not all models support the Batch API; this one is known to have batching enabled.
-const BATCH_MODEL = "openai/gpt-5-nano";
+const BATCH_MODEL = "openai/gpt-4o-mini";
+const ALREADY_FINISHED = /Cannot cancel a batch with status '(completed|finalizing)'/;
 
 function batchRequests(tag) {
   return [
@@ -111,8 +112,13 @@ describe("batches lifecycle", () => {
     const got = await client.batches.get(batch.id);
     assert.equal(got.id, batch.id);
 
-    const cancelled = await client.batches.cancel(batch.id);
-    assert.equal(cancelled.id, batch.id);
+    try {
+      const cancelled = await client.batches.cancel(batch.id);
+      assert.equal(cancelled.id, batch.id);
+    } catch (err) {
+      // A two-line batch can finish before the cancel arrives.
+      if (!(err instanceof MeshAPIApiError) || !ALREADY_FINISHED.test(err.message)) throw err;
+    }
   });
 });
 

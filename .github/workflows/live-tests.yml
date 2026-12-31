@@ -32,8 +32,8 @@ env:
   # Feature models — inlined (non-secret). Video generation and audio *input*
   # are intentionally left unset: video is costly, and a synthetic audio clip is
   # rejected by the provider (audio round-trip is covered elsewhere). Strict off.
-  MESHAPI_IMAGE_GEN_MODEL: "openai/gpt-image-1"
-  MESHAPI_IMAGE_EDIT_MODEL: "openai/gpt-image-1"
+  MESHAPI_IMAGE_GEN_MODEL: "openai/gpt-image-2.6-sunburst"
+  MESHAPI_IMAGE_EDIT_MODEL: "openai/gpt-image-2.6-sunburst"
   MESHAPI_AUDIO_OUT_MODEL: "openai/gpt-audio-mini"
 
 jobs:
@@ -87,12 +87,25 @@ jobs:
 
       - name: Run live tests (${{ steps.mode.outputs.value }})
         working-directory: livetests
+        shell: bash   # adds pipefail, so tee cannot hide a failure
         run: |
           if [ "${{ steps.mode.outputs.value }}" = "smoke" ]; then
             npm run test:smoke
           else
             npm run test:all
+          fi 2>&1 | tee "$RUNNER_TEMP/live-tests.log"
+
+      - name: List failed tests
+        id: failed
+        if: failure()
+        env:
+          LOG: ${{ runner.temp }}/live-tests.log
+        run: |
+          names=""
+          if [ -f "$LOG" ]; then
+            names=$(grep -oE '^✖ .+ \([0-9.]+ms\)$' "$LOG" | sed -E 's/^✖ //; s/ \([0-9.]+ms\)$//' | sort -u | head -10 | tr -cd 'A-Za-z0-9 _.:/()\n-' | paste -sd ',' - | sed 's/,/, /g' || true)
           fi
+          echo "names=${names:-none listed, see the run}" >> "$GITHUB_OUTPUT"
 
       - name: Write job summary
         if: always()
@@ -107,13 +120,14 @@ jobs:
           echo "| Base URL | \`${{ env.MESHAPI_BASE_URL }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Model | \`${{ env.MESHAPI_MODEL }}\` |" >> $GITHUB_STEP_SUMMARY
 
+      # Release bot PRs fail on generated code, which their own checks already show.
       - name: Notify Slack
-        if: failure()
+        if: failure() && !startsWith(github.head_ref, 'relbot/')
         uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d  # v4.0.0
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook
           payload: |
             {
-              "text": "❌ *Node.js SDK Live Tests* — ${{ job.status }} · ${{ steps.mode.outputs.value }} suite\nTrigger: `${{ github.event_name }}${{ github.event.schedule && format(' {0}', github.event.schedule) || '' }}` · Base URL: `${{ env.MESHAPI_BASE_URL }}`\n<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View run> · ${{ github.head_ref || github.ref_name }}"
+              "text": "❌ *Node.js SDK Live Tests* — ${{ job.status }} · ${{ steps.mode.outputs.value }} suite\nFailed: ${{ steps.failed.outputs.names }}\nTrigger: `${{ github.event_name }}${{ github.event.schedule && format(' {0}', github.event.schedule) || '' }}` · Base URL: `${{ env.MESHAPI_BASE_URL }}`\n<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View run> · ${{ github.head_ref || github.ref_name }}"
             }

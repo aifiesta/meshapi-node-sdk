@@ -4,6 +4,8 @@
 
 ### Added
 
+- Live tests use models that are still served, and the failure alert names the failed
+  tests. No change to the SDK itself.
 - Contract drift gate: CI (`contract-check`) compares the SDK's typed surface, dumped by
   `scripts/dump-surface.ts`, with the committed `contract/openapi.public.json` snapshot.
   New drift fails the job; the known gap is listed in `contract-baseline.json`.
