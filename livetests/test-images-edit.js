@@ -5,15 +5,15 @@ import { BASE_URL, TOKEN, env } from "./config.js";
 
 const client = new MeshAPI({ baseUrl: BASE_URL, token: TOKEN });
 
-// 1x1 transparent PNG, used when MESHAPI_IMAGE_EDIT_INPUT is not provided.
-const PIXEL_PNG =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+// Solid red 256x256 PNG, used when MESHAPI_IMAGE_EDIT_INPUT is not provided.
+const RED_PNG =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAIAAADTED8xAAACAElEQVR42u3TQQ0AAAgDsSmZfynI4o0GmlTBJZdp4a1IgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAADKACBgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAEwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADIABVMAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMANcCAHAPPcJ02HMAAAAASUVORK5CYII=";
 
 describe("image edit", () => {
   it("edits an image", async (t) => {
     const model = env("MESHAPI_IMAGE_EDIT_MODEL");
     if (!model) return t.skip("set MESHAPI_IMAGE_EDIT_MODEL to run the image-edit live test");
-    const source = env("MESHAPI_IMAGE_EDIT_INPUT") ?? PIXEL_PNG;
+    const source = env("MESHAPI_IMAGE_EDIT_INPUT") ?? RED_PNG;
 
     let resp;
     try {
@@ -24,11 +24,6 @@ describe("image edit", () => {
         operation: "edit",
       });
     } catch (err) {
-      if (err instanceof MeshAPIApiError && err.status === 400 && err.errorCode === "invalid_request") {
-        // Upstream content/safety rejection of the synthetic image — the request
-        // reached the provider, so the SDK path is validated. Skip, don't fail.
-        return t.skip(`provider rejected the test image: ${err.message}`);
-      }
       if (
         err instanceof MeshAPIApiError &&
         [400, 501].includes(err.status) &&
